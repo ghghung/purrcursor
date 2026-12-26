@@ -1,0 +1,119 @@
+name: Build & Release PurrCursor
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-web:
+    name: Test Engine & Build Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run typecheck
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.label }})
+    needs: verify-web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS-arm64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles app,dmg
+            artifact_paths: |
+              apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          - label: macOS-x64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --bundles app,dmg
+            artifact_paths: |
+              apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+          - label: Windows-11-x64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc --bundles nsis,msi
+            artifact_paths: |
+              apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+              apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+          - label: Linux-X11-x64
+            os: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            args: --bundles appimage,deb
+            artifact_paths: |
+              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libxdo-dev \
+            libx11-dev \
+            libxcb1-dev
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build shared cat engine
+        run: npm run build:engine
+
+      - name: Build Tauri installers & upload to draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          args: ${{ matrix.args }}
+          tagName: v__VERSION__
+          releaseName: PurrCursor v__VERSION__
+          releaseBody: Download the installer for macOS (.dmg), Windows 11 (.exe / .msi), or Linux X11 (.AppImage / .deb).
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: false
+
+      - name: Build Tauri installers (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: npm run tauri --workspace=@purrcursor/desktop -- build ${{ matrix.args }}
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PurrCursor-${{ matrix.label }}
+          path: ${{ matrix.artifact_paths }}
+          if-no-files-found: warn

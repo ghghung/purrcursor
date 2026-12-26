@@ -1,0 +1,30 @@
+{
+  "name": "purrcursor",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Cross-platform 3D animated cat cursor companion built with Tauri v2, Rust, and Three.js WebGL.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:playground": "npm run dev --workspace=@purrcursor/playground",
+    "dev:desktop": "npm run tauri:dev --workspace=@purrcursor/desktop",
+    "build": "npm run build --workspace=@purrcursor/cat-engine && npm run build --workspace=@purrcursor/playground && npm run build --workspace=@purrcursor/desktop",
+    "build:engine": "npm run build --workspace=@purrcursor/cat-engine",
+    "build:playground": "npm run build --workspace=@purrcursor/playground",
+    "build:desktop": "npm run tauri:build --workspace=@purrcursor/desktop",
+    "build:macos": "npm run tauri --workspace=@purrcursor/desktop -- build --bundles app,dmg",
+    "test": "npm run test --workspace=@purrcursor/cat-engine",
+    "typecheck": "npm run typecheck --workspace=@purrcursor/cat-engine && npm run typecheck --workspace=@purrcursor/playground && npm run typecheck --workspace=@purrcursor/desktop"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

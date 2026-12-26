@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PurrCursor Settings</title>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M12 10c-2-2-4 0-4 3l3 26c1 10 9 15 21 15s20-5 21-15l3-26c0-3-2-5-4-3L40 20c-5-2-11-2-16 0z" fill="currentColor" />
+            <circle cx="24" cy="34" r="4.8" fill="#e9b53a" />
+            <circle cx="40" cy="34" r="4.8" fill="#e9b53a" />
+            <circle cx="24.5" cy="34" r="2" fill="#0a0a0c" />
+            <circle cx="40.5" cy="34" r="2" fill="#0a0a0c" />
+          </svg>
+          <div>
+            <h1>PurrCursor</h1>
+            <p class="subtitle" id="lbl-status"></p>
+          </div>
+        </div>
+        <button class="pill-btn" id="btn-lang" type="button">VI</button>
+      </header>
+
+      <div class="banner warning" id="banner-wayland" hidden>
+        <strong id="lbl-wayland-title"></strong>
+        <p id="lbl-wayland-hint"></p>
+      </div>
+
+      <div class="banner info" id="banner-ax" hidden>
+        <div>
+          <strong id="lbl-ax-title"></strong>
+          <p id="lbl-ax-hint"></p>
+        </div>
+        <button class="btn secondary" id="btn-open-ax" type="button"></button>
+      </div>
+
+      <section class="preview-card">
+        <canvas id="preview-canvas"></canvas>
+        <span class="preview-hint" id="lbl-preview-hint"></span>
+      </section>
+
+      <section class="card">
+        <h2 id="lbl-models"></h2>
+        <div class="model-grid" id="model-grid"></div>
+      </section>
+
+      <section class="card">
+        <h2 id="lbl-presets"></h2>
+        <div class="preset-grid" id="preset-grid"></div>
+      </section>
+
+      <section class="card">
+        <h2 id="lbl-custom-colors"></h2>
+        <div class="color-row">
+          <label class="color-item">
+            <span id="lbl-fur"></span>
+            <input type="color" id="input-fur" />
+          </label>
+          <label class="color-item">
+            <span id="lbl-eye"></span>
+            <input type="color" id="input-eye" />
+          </label>
+          <label class="color-item">
+            <span id="lbl-secondary"></span>
+            <input type="color" id="input-secondary" />
+          </label>
+        </div>
+        <label class="select-row">
+          <span id="lbl-pattern"></span>
+          <select id="input-pattern">
+            <option value="solid">Solid</option>
+            <option value="tabby">Tabby</option>
+            <option value="tuxedo">Tuxedo</option>
+            <option value="calico">Calico</option>
+            <option value="siamese">Siamese</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="card">
+        <label class="slider-row">
+          <span id="lbl-size"></span>
+          <output id="out-size">100%</output>
+          <input type="range" id="input-size" min="0.5" max="2.0" step="0.05" />
+        </label>
+        <label class="slider-row">
+          <span id="lbl-speed"></span>
+          <output id="out-speed">100%</output>
+          <input type="range" id="input-speed" min="0.5" max="2.0" step="0.05" />
+        </label>
+      </section>
+
+      <section class="card">
+        <h2 id="lbl-cursor"></h2>
+        <div class="toy-grid" id="toy-grid"></div>
+        <label class="toggle-row">
+          <span id="lbl-show-dot"></span>
+          <input type="checkbox" id="input-dot" />
+        </label>
+        <label class="toggle-row">
+          <span id="lbl-click-to-move"></span>
+          <input type="checkbox" id="input-click-to-move" />
+        </label>
+        <label class="toggle-row">
+          <span id="lbl-hide-cursor"></span>
+          <input type="checkbox" id="input-hide-cursor" />
+        </label>
+        <label class="toggle-row">
+          <span id="lbl-power-save"></span>
+          <input type="checkbox" id="input-power-save" />
+        </label>
+        <div class="hotkey-row">
+          <span id="lbl-hotkey"></span>
+          <kbd id="hotkey-kbd">⌘⇧C</kbd>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 id="lbl-sound"></h2>
+        <label class="toggle-row">
+          <span id="lbl-sound-enabled"></span>
+          <input type="checkbox" id="input-sound" />
+        </label>
+        <label class="slider-row">
+          <span id="lbl-volume"></span>
+          <output id="out-volume">45%</output>
+          <input type="range" id="input-volume" min="0" max="1" step="0.05" />
+        </label>
+        <div class="file-row">
+          <label class="btn secondary file-btn">
+            <span id="lbl-upload-sound"></span>
+            <input type="file" id="input-sound-file" accept="audio/*" hidden />
+          </label>
+          <button class="btn ghost" id="btn-reset-sound" type="button" hidden></button>
+        </div>
+        <p class="note" id="custom-sound-note" hidden></p>
+      </section>
+
+      <footer class="actions">
+        <button class="btn primary full" id="btn-pause" type="button"></button>
+      </footer>
+    </main>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>

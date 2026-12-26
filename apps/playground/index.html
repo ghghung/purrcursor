@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PurrCursor Playground</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M12 10c-2-2-4 0-4 3l3 26c1 10 9 15 21 15s20-5 21-15l3-26c0-3-2-5-4-3L40 20c-5-2-11-2-16 0z' fill='%23111113'/%3E%3Ccircle cx='24' cy='34' r='4.5' fill='%23e9b53a'/%3E%3Ccircle cx='40' cy='34' r='4.5' fill='%23e9b53a'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="stage" aria-label="PurrCursor interactive playground"></canvas>
+
+    <div class="hud-top">
+      <div class="brand">
+        <svg class="logo-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M12 10c-2-2-4 0-4 3l3 26c1 10 9 15 21 15s20-5 21-15l3-26c0-3-2-5-4-3L40 20c-5-2-11-2-16 0z" fill="currentColor" />
+          <circle cx="24" cy="34" r="4.8" fill="#e9b53a" />
+          <circle cx="40" cy="34" r="4.8" fill="#e9b53a" />
+          <circle cx="24.5" cy="34" r="2" fill="#0a0a0c" />
+          <circle cx="40.5" cy="34" r="2" fill="#0a0a0c" />
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">PurrCursor</span>
+          <span class="brand-sub" id="tagline"></span>
+        </div>
+      </div>
+
+      <div class="hud-pills">
+        <span class="status-pill" id="state-pill"></span>
+        <span class="status-pill muted" id="fps-pill">0 FPS</span>
+        <button class="pill-btn" id="lang-btn" type="button">EN</button>
+        <button class="pill-btn" id="toggle-panel-btn" type="button"></button>
+      </div>
+    </div>
+
+    <p class="stage-hint" id="stage-hint"></p>
+
+    <aside class="panel" id="panel" aria-label="Customization panel">
+      <section class="group">
+        <h2 id="lbl-models"></h2>
+        <div class="model-grid" id="model-grid"></div>
+      </section>
+
+      <section class="group">
+        <h2 id="lbl-presets"></h2>
+        <div class="preset-grid" id="preset-grid"></div>
+      </section>
+
+      <section class="group">
+        <h2 id="lbl-custom-colors"></h2>
+        <div class="color-row">
+          <label class="color-item">
+            <span id="lbl-fur"></span>
+            <input type="color" id="input-fur" />
+          </label>
+          <label class="color-item">
+            <span id="lbl-eye"></span>
+            <input type="color" id="input-eye" />
+          </label>
+          <label class="color-item">
+            <span id="lbl-secondary"></span>
+            <input type="color" id="input-secondary" />
+          </label>
+        </div>
+        <label class="select-row">
+          <span id="lbl-pattern"></span>
+          <select id="input-pattern">
+            <option value="solid">Solid</option>
+            <option value="tabby">Tabby</option>
+            <option value="tuxedo">Tuxedo</option>
+            <option value="calico">Calico</option>
+            <option value="siamese">Siamese</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="group">
+        <label class="slider-row">
+          <span id="lbl-size"></span>
+          <output id="out-size">100%</output>
+          <input type="range" id="input-size" min="0.5" max="2.0" step="0.05" />
+        </label>
+        <label class="slider-row">
+          <span id="lbl-speed"></span>
+          <output id="out-speed">100%</output>
+          <input type="range" id="input-speed" min="0.5" max="2.0" step="0.05" />
+        </label>
+      </section>
+
+      <section class="group">
+        <h2 id="lbl-cursor"></h2>
+        <div class="toy-grid" id="toy-grid"></div>
+        <label class="toggle-row">
+          <span id="lbl-show-dot"></span>
+          <input type="checkbox" id="input-dot" />
+        </label>
+        <label class="toggle-row">
+          <span id="lbl-click-to-move"></span>
+          <input type="checkbox" id="input-click-to-move" />
+        </label>
+        <label class="toggle-row">
+          <span id="lbl-hide-cursor"></span>
+          <input type="checkbox" id="input-hide-cursor" />
+        </label>
+        <label class="toggle-row">
+          <span id="lbl-power-save"></span>
+          <input type="checkbox" id="input-power-save" />
+        </label>
+      </section>
+
+      <section class="group">
+        <h2 id="lbl-sound"></h2>
+        <label class="toggle-row">
+          <span id="lbl-sound-enabled"></span>
+          <input type="checkbox" id="input-sound" />
+        </label>
+        <label class="slider-row">
+          <span id="lbl-volume"></span>
+          <output id="out-volume">45%</output>
+          <input type="range" id="input-volume" min="0" max="1" step="0.05" />
+        </label>
+        <div class="sound-file-row">
+          <label class="btn secondary file-btn">
+            <span id="lbl-upload-sound"></span>
+            <input type="file" id="input-sound-file" accept="audio/*" hidden />
+          </label>
+          <button class="btn ghost" id="btn-reset-sound" type="button" hidden></button>
+        </div>
+        <p class="fine-note" id="custom-sound-note" hidden></p>
+      </section>
+
+      <section class="group">
+        <h2 id="lbl-actions"></h2>
+        <div class="action-grid" id="action-grid">
+          <button class="chip" data-action="meow" type="button">Meow</button>
+          <button class="chip" data-action="stalk" type="button">Stalk</button>
+          <button class="chip" data-action="leap" type="button">Leap</button>
+          <button class="chip" data-action="swat" type="button">Swat</button>
+          <button class="chip" data-action="pounce" type="button">Pounce</button>
+          <button class="chip" data-action="startle" type="button">Startle</button>
+          <button class="chip" data-action="roll" type="button">Roll</button>
+          <button class="chip" data-action="knead" type="button">Knead</button>
+          <button class="chip" data-action="groom" type="button">Groom</button>
+          <button class="chip" data-action="stretch" type="button">Stretch</button>
+          <button class="chip" data-action="yawn" type="button">Yawn</button>
+          <button class="chip" data-action="nap" type="button">Nap</button>
+          <button class="chip" data-action="typing" type="button">Typing</button>
+        </div>
+      </section>
+
+      <div class="panel-footer">
+        <button class="btn primary full" id="btn-pause" type="button"></button>
+      </div>
+    </aside>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
