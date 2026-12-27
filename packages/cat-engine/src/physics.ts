@@ -1,6 +1,9 @@
 import type { CatConfig, CatPhysicsState, CatState, FloatingParticle, TailSegment3D } from './types.js';
 
 const TAIL_SEGMENTS = 7;
+export const ROLLS_PER_CIRCLE = 4;
+const ROLL_CIRCLE_RADIUS = 34;
+const LEAP_DURATION = 0.78;
 
 export function wrapAngle(angle: number): number {
   let a = angle;
@@ -80,6 +83,11 @@ export function createInitialPhysics(x = 200, y = 200): CatPhysicsState {
     rollPelvisAngle: 0,
     rollTargetAngle: 0,
     rollDirection: 1,
+    rollOrbitAngle: 0,
+    rollAnchorX: x,
+    rollAnchorY: y,
+    rollAnchorYaw: 0.36,
+    rollAnchorActive: false,
     mouthOpen: 0,
     tail3D,
     particles: [],
@@ -228,6 +236,12 @@ export function stepPhysics(
       physics.leapProgress = 0;
       physics.squashX = 0.88;
       physics.squashY = 1.16;
+      const spd = Math.hypot(physics.vel.x, physics.vel.y);
+      if (spd > 860) {
+        const s = 860 / spd;
+        physics.vel.x *= s;
+        physics.vel.y *= s;
+      }
     } else if (state === 'startle') {
       physics.furPuff = 1.0;
       physics.squashX = 0.9;
@@ -241,6 +255,13 @@ export function stepPhysics(
       physics.squashX = 1.16;
       physics.squashY = 0.88;
     } else if (state === 'roll') {
+      if (!physics.rollAnchorActive) {
+        physics.rollAnchorX = physics.pos.x;
+        physics.rollAnchorY = physics.pos.y;
+        physics.rollAnchorYaw = physics.yaw;
+        physics.rollOrbitAngle = 0;
+        physics.rollAnchorActive = true;
+      }
       if (Math.abs(physics.rollTargetAngle) < 0.1) {
         physics.rollAngle = 0;
         physics.rollPelvisAngle = 0;
@@ -258,20 +279,35 @@ export function stepPhysics(
 
   physics.landSquash = Math.max(0, physics.landSquash - safeDt * 4.2);
 
+  if (
+    state === 'walk' ||
+    state === 'stalk' ||
+    state === 'run' ||
+    state === 'leap' ||
+    state === 'pounce' ||
+    state === 'swat' ||
+    state === 'startle'
+  ) {
+    physics.rollAnchorActive = false;
+  }
+
   // Offset target dynamically: close onto the cursor toy during pounce, keep steady during idle/swat!
   const offsetDist = state === 'pounce' ? 6 * config.size : 24 * config.size;
   const dxPtr = physics.pointer.x - physics.pos.x;
   const dyPtr = physics.pointer.y - physics.pos.y;
   const rawDist = Math.hypot(dxPtr, dyPtr);
 
-  if (rawDist > 6) {
+  if (physics.rollAnchorActive && state !== 'pounce' && state !== 'swat') {
+    physics.target.x = physics.pos.x;
+    physics.target.y = physics.pos.y;
+  } else if (rawDist > 6) {
     const dirX = dxPtr / rawDist;
     const dirY = dyPtr / rawDist;
     physics.target.x = physics.pointer.x - dirX * offsetDist;
     physics.target.y = physics.pointer.y - dirY * offsetDist;
   } else {
-    physics.target.x = physics.pointer.x - Math.sin(physics.yaw) * offsetDist;
-    physics.target.y = physics.pointer.y - Math.cos(physics.yaw) * offsetDist;
+    physics.target.x = physics.pointer.x - physics.facing * offsetDist;
+    physics.target.y = physics.pointer.y;
   }
 
   const dx = physics.target.x - physics.pos.x;
@@ -288,66 +324,81 @@ export function stepPhysics(
 
   const prevPosX = physics.pos.x;
   const prevPosY = physics.pos.y;
-  const LEAP_DURATION = 1.05;
   const speedVal = clamp(config.speed, 0.5, 4.0);
   const chaseScale =
     speedVal <= 1.0 ? speedVal : speedVal * (1 + (speedVal - 1) * 0.45);
 
   if (canMove) {
     if (state === 'leap') {
-      const p = clamp(physics.stateTime / LEAP_DURATION, 0, 1);
-      if (p < 0.22) {
-        physics.vel.x *= Math.pow(0.01, safeDt);
-        physics.vel.y *= Math.pow(0.01, safeDt);
-      } else if (p <= 0.84) {
-        // Uniform ballistic horizontal pacing across remaining airtime -> true parabola!
-        const remAir = Math.max(0.08, (0.84 - p) * LEAP_DURATION);
-        const leapMaxSpeed = 880 + clamp(speedVal - 1, -0.5, 2.0) * 240;
-        const desiredVx = dx / remAir;
-        const desiredVy = dy / remAir;
-        physics.vel.x = lerp(physics.vel.x, desiredVx, clamp(safeDt * 14, 0, 1));
-        physics.vel.y = lerp(physics.vel.y, desiredVy, clamp(safeDt * 14, 0, 1));
-        const spd = Math.hypot(physics.vel.x, physics.vel.y);
-        if (spd > leapMaxSpeed) {
-          const s = leapMaxSpeed / spd;
-          physics.vel.x *= s;
-          physics.vel.y *= s;
-        }
-      } else {
-        const brake = Math.pow(0.004, safeDt);
-        physics.vel.x *= brake;
-        physics.vel.y *= brake;
+      // Smooth continuous live-cursor pursuit while hopping along a parabolic arc (no stop-freeze/brake jerk!)
+      const leapRate = 6.5 + clamp(speedVal - 1, -0.4, 3.0) * 0.7;
+      const leapMaxSpeed = 920 + clamp(speedVal - 1, -0.4, 3.0) * 110;
+      let desiredVx = dx * leapRate;
+      let desiredVy = dy * leapRate;
+      const desiredSpd = Math.hypot(desiredVx, desiredVy);
+      if (desiredSpd > leapMaxSpeed) {
+        const s = leapMaxSpeed / desiredSpd;
+        desiredVx *= s;
+        desiredVy *= s;
       }
-      physics.pos.x += physics.vel.x * safeDt;
-      physics.pos.y += physics.vel.y * safeDt;
+      physics.vel.x = lerp(physics.vel.x, desiredVx, clamp(safeDt * 12, 0, 1));
+      physics.vel.y = lerp(physics.vel.y, desiredVy, clamp(safeDt * 12, 0, 1));
+      let stepX = physics.vel.x * safeDt;
+      let stepY = physics.vel.y * safeDt;
+      const stepLen = Math.hypot(stepX, stepY);
+      if (stepLen > distToTarget && stepLen > 0.0001) {
+        const s = distToTarget / stepLen;
+        stepX *= s;
+        stepY *= s;
+        physics.vel.x = stepX / safeDt;
+        physics.vel.y = stepY / safeDt;
+      }
+      physics.pos.x += stepX;
+      physics.pos.y += stepY;
     } else if (
       speedVal > 1.5 &&
       (state === 'walk' || state === 'stalk' || state === 'run')
     ) {
-      // Critically-damped, overshoot-free high-speed cursor lock (glued at 400%!)
-      const baseStiff = state === 'stalk' ? 6.2 : state === 'run' ? 15.5 : 10.5;
-      const baseMax = state === 'stalk' ? 290 : state === 'run' ? 860 : 440;
-      const tightRate =
-        speedVal >= 3.8
-          ? 180
-          : baseStiff * chaseScale * (1 + Math.max(0, speedVal - 2.0) * 1.15);
-      const frac = 1 - Math.exp(-tightRate * safeDt);
-      const maxStep =
-        (speedVal >= 3.8
-          ? 24000
-          : baseMax * chaseScale * (1 + Math.max(0, speedVal - 2.5) * 1.2)) * safeDt;
-      let stepX = dx * frac;
-      let stepY = dy * frac;
-      const stepLen = Math.hypot(stepX, stepY);
-      if (stepLen > maxStep && stepLen > 0.0001) {
-        const s = maxStep / stepLen;
-        stepX *= s;
-        stepY *= s;
+      if (distToTarget <= 1.2) {
+        physics.pos.x = physics.target.x;
+        physics.pos.y = physics.target.y;
+        physics.vel.x = 0;
+        physics.vel.y = 0;
+      } else {
+        // Critically-damped, overshoot-free high-speed cursor lock (glued at 400%!)
+        const baseStiff = state === 'stalk' ? 6.2 : state === 'run' ? 15.5 : 10.5;
+        const baseMax = state === 'stalk' ? 290 : state === 'run' ? 860 : 440;
+        const tightRate =
+          speedVal >= 3.8
+            ? 180
+            : baseStiff * chaseScale * (1 + Math.max(0, speedVal - 2.0) * 1.15);
+        const frac = 1 - Math.exp(-tightRate * safeDt);
+        const maxStep =
+          (speedVal >= 3.8
+            ? 24000
+            : baseMax * chaseScale * (1 + Math.max(0, speedVal - 2.5) * 1.2)) * safeDt;
+        let stepX = dx * frac;
+        let stepY = dy * frac;
+        const stepLen = Math.hypot(stepX, stepY);
+        const cap = Math.min(maxStep, distToTarget);
+        if (stepLen > cap && stepLen > 0.0001) {
+          const s = cap / stepLen;
+          stepX *= s;
+          stepY *= s;
+        }
+        physics.pos.x += stepX;
+        physics.pos.y += stepY;
+        let rawVx = stepX / safeDt;
+        let rawVy = stepY / safeDt;
+        const rawSpd = Math.hypot(rawVx, rawVy);
+        if (rawSpd > 860) {
+          const s = 860 / rawSpd;
+          rawVx *= s;
+          rawVy *= s;
+        }
+        physics.vel.x = rawVx;
+        physics.vel.y = rawVy;
       }
-      physics.pos.x += stepX;
-      physics.pos.y += stepY;
-      physics.vel.x = stepX / safeDt;
-      physics.vel.y = stepY / safeDt;
     } else {
       let stiffness = 10.5;
       let maxSpeed = 440;
@@ -385,8 +436,8 @@ export function stepPhysics(
       }
 
       if (maxSpeed === 0) {
-        physics.vel.x *= Math.pow(0.01, safeDt);
-        physics.vel.y *= Math.pow(0.01, safeDt);
+        physics.vel.x = 0;
+        physics.vel.y = 0;
       } else {
         const damping = state === 'stalk' ? 0.82 : 0.8;
         const desiredVx = dx * stiffness;
@@ -407,13 +458,16 @@ export function stepPhysics(
       physics.pos.x += physics.vel.x * safeDt;
       physics.pos.y += physics.vel.y * safeDt;
     }
-  } else {
-    // Crisp stop (no ice-skating / gliding into resting spot!)
-    const brake = Math.pow(0.0005, safeDt);
+  } else if (state === 'startle') {
+    const brake = Math.pow(0.002, safeDt);
     physics.vel.x *= brake;
     physics.vel.y *= brake;
     physics.pos.x += physics.vel.x * safeDt;
     physics.pos.y += physics.vel.y * safeDt;
+  } else {
+    // Hard zero velocity in resting states so high-speed chase never overshoots into jitter!
+    physics.vel.x = 0;
+    physics.vel.y = 0;
   }
 
   const movedDist = Math.hypot(physics.pos.x - prevPosX, physics.pos.y - prevPosY);
@@ -437,7 +491,9 @@ export function stepPhysics(
   ) {
     // When roughly facing front already, settle gently near current yaw; otherwise turn around smoothly!
     const currentWrapped = wrapAngle(physics.yaw);
-    if (state === 'idle' && Math.abs(currentWrapped) < 0.75) {
+    if (physics.rollAnchorActive) {
+      physics.targetYaw = wrapAngle(physics.rollAnchorYaw + physics.rollOrbitAngle);
+    } else if (state === 'idle' && Math.abs(currentWrapped) < 0.75) {
       physics.targetYaw = clamp(currentWrapped, -0.5, 0.5);
     } else {
       physics.targetYaw = dxPtr >= 0 ? 0.34 : -0.34;
@@ -599,26 +655,26 @@ export function stepPhysics(
   if (state === 'leap') {
     physics.leapProgress = clamp(physics.stateTime / LEAP_DURATION, 0, 1);
     const p = physics.leapProgress;
-    if (p < 0.22) {
-      // Anticipation wind-up coil!
-      const c = Math.sin((p / 0.22) * Math.PI * 0.5);
+    if (p < 0.06) {
+      // Quick spring-off dip!
+      const c = Math.sin((p / 0.06) * Math.PI * 0.5);
       physics.leapStretch = 0;
-      targetSquashX = 1 + 0.18 * c;
-      targetSquashY = 1 - 0.22 * c;
-    } else if (p < 0.84) {
-      // Airborne parabolic stretch!
-      const airT = (p - 0.22) / 0.62;
+      targetSquashX = 1 + 0.14 * c;
+      targetSquashY = 1 - 0.16 * c;
+    } else if (p < 0.92) {
+      // Smooth continuous airborne parabolic stretch!
+      const airT = (p - 0.06) / 0.86;
       const arc = Math.sin(airT * Math.PI);
       physics.leapStretch = arc;
       targetSquashX = 1 - 0.08 * arc;
       targetSquashY = 1 + 0.1 * arc;
     } else {
       // Soft landing cushion!
-      const landT = (p - 0.84) / 0.16;
+      const landT = (p - 0.92) / 0.08;
       const bump = Math.sin(landT * Math.PI);
       physics.leapStretch = 0;
-      targetSquashX = 1 + 0.2 * bump;
-      targetSquashY = 1 - 0.2 * bump;
+      targetSquashX = 1 + 0.16 * bump;
+      targetSquashY = 1 - 0.16 * bump;
     }
   } else {
     physics.leapProgress = 0;
@@ -670,7 +726,16 @@ export function stepPhysics(
       targetSquashY = 1 - 0.18 * bump;
     }
   } else if (state === 'roll') {
-    // Seamless continuous forward somersault toward rollTargetAngle with elastic lumbar lag
+    // Ensure roll always anchors at the cat's CURRENT position even if entered with state === prevState
+    if (!physics.rollAnchorActive) {
+      physics.rollAnchorX = physics.pos.x;
+      physics.rollAnchorY = physics.pos.y;
+      physics.rollAnchorYaw = physics.yaw;
+      physics.rollOrbitAngle = 0;
+      physics.rollAnchorActive = true;
+    }
+    // Seamless continuous forward somersault along a closed floor loop (4 rolls = back to start!)
+    const prevPelvisRoll = physics.rollPelvisAngle;
     const remaining = physics.rollTargetAngle - physics.rollAngle;
     const step = clamp(remaining * 8.5, -10.5, 10.5) * safeDt;
     if (Math.abs(remaining) <= Math.abs(step) + 0.02) {
@@ -683,6 +748,18 @@ export function stepPhysics(
     physics.rollPelvisAngle += pelvisGap * clamp(safeDt * 8.2, 0, 1);
     const clampedGap = clamp(physics.rollAngle - physics.rollPelvisAngle, -1.12, 1.12);
     physics.rollPelvisAngle = physics.rollAngle - clampedGap;
+
+    const dPelvis = physics.rollPelvisAngle - prevPelvisRoll;
+    physics.rollOrbitAngle += dPelvis / ROLLS_PER_CIRCLE;
+    const orbitR = ROLL_CIRCLE_RADIUS * config.size;
+    const psi0 = physics.rollAnchorYaw;
+    const psi = psi0 + physics.rollOrbitAngle;
+    physics.pos.x = physics.rollAnchorX - orbitR * (Math.sin(psi) - Math.sin(psi0));
+    physics.pos.y = physics.rollAnchorY - orbitR * (Math.cos(psi) - Math.cos(psi0));
+    physics.yaw = wrapAngle(psi);
+    physics.targetYaw = physics.yaw;
+    physics.facing = Math.sin(physics.yaw) >= 0 ? 1 : -1;
+
     targetSquashX = 0.98;
     targetSquashY = 0.94;
   } else if (state === 'nap') {
@@ -718,9 +795,24 @@ export function stepPhysics(
   physics.mouthOpen = lerp(physics.mouthOpen, targetMouth, clamp(safeDt * 18, 0, 1));
 
   if (state !== 'roll') {
+    const prevPelvisRoll = physics.rollPelvisAngle;
     physics.rollAngle = lerpAngle(physics.rollAngle, 0, clamp(safeDt * 14, 0, 1));
     physics.rollPelvisAngle = lerpAngle(physics.rollPelvisAngle, 0, clamp(safeDt * 14, 0, 1));
     physics.rollTargetAngle = 0;
+    if (physics.rollAnchorActive) {
+      const dFinish = wrapAngle(physics.rollPelvisAngle - prevPelvisRoll);
+      if (Math.abs(dFinish) > 0.0001) {
+        physics.rollOrbitAngle += dFinish / ROLLS_PER_CIRCLE;
+        const orbitR = ROLL_CIRCLE_RADIUS * config.size;
+        const psi0 = physics.rollAnchorYaw;
+        const psi = psi0 + physics.rollOrbitAngle;
+        physics.pos.x = physics.rollAnchorX - orbitR * (Math.sin(psi) - Math.sin(psi0));
+        physics.pos.y = physics.rollAnchorY - orbitR * (Math.cos(psi) - Math.cos(psi0));
+        physics.yaw = wrapAngle(psi);
+        physics.targetYaw = physics.yaw;
+        physics.facing = Math.sin(physics.yaw) >= 0 ? 1 : -1;
+      }
+    }
   }
   if (state !== 'swat' && state !== 'pounce') {
     physics.swatProgress = 0;

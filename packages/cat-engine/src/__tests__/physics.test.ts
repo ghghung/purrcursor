@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialPhysics, stepPhysics, wrapAngle } from '../physics.js';
+import { createInitialPhysics, ROLLS_PER_CIRCLE, stepPhysics, wrapAngle } from '../physics.js';
 import { createDefaultConfig } from '../presets.js';
 import { sampleFelineFootPath, solveLegIK, WALK_PHASE_OFFSETS } from '../renderer.js';
-import { ACTION_DURATIONS } from '../state-machine.js';
+import { ACTION_DURATIONS, CatStateMachine } from '../state-machine.js';
 
 describe('3D Physics & Feline Kinematics', () => {
   const cfg = createDefaultConfig();
@@ -95,36 +95,165 @@ describe('3D Physics & Feline Kinematics', () => {
     expect(p.sitBlend).toBeLessThan(0.1);
   });
 
-  it('coils on wind-up, stretches mid-air along a paced 1.05s parabola during leap, and squashes on landing', () => {
+  it('hops smoothly along a 0.78s arc while continuously following live pointer movement', () => {
     const p = createInitialPhysics(100, 100);
     p.pointer.x = 500;
     p.pointer.y = 100;
 
+    // Immediate smooth forward motion (no frozen takeoff delay!)
     stepPhysics(p, 'leap', 'idle', cfg, 0.016);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 4; i++) {
       stepPhysics(p, 'leap', 'leap', cfg, 0.02);
     }
-    // Anticipation wind-up coil phase (0..0.22 of 1.05s)
-    expect(p.leapProgress).toBeLessThan(0.22);
-    expect(p.leapStretch).toBe(0);
-    expect(p.pos.x).toBeLessThan(110);
+    expect(p.pos.x).toBeGreaterThan(112);
 
-    // First airborne frames (safeDt max is 0.05) advance smoothly rather than teleporting
-    stepPhysics(p, 'leap', 'leap', cfg, 0.04);
-    stepPhysics(p, 'leap', 'leap', cfg, 0.04);
-    expect(p.leapProgress).toBeGreaterThan(0.22);
-    expect(p.pos.x).toBeLessThan(200);
-
-    // Airborne parabolic stretch apex (~0.53 of 1.05s)
+    // Move pointer vertically mid-air -> cat immediately curves smoothly toward new live cursor Y!
+    p.pointer.y = 320;
     for (let i = 0; i < 14; i++) {
-      stepPhysics(p, 'leap', 'leap', cfg, 0.022);
+      stepPhysics(p, 'leap', 'leap', cfg, 0.02);
     }
     expect(p.leapStretch).toBeGreaterThan(0.8);
     expect(p.earFold).toBeGreaterThan(0.5);
-    expect(p.pos.x).toBeGreaterThan(180);
+    expect(p.pos.y).toBeGreaterThan(140);
 
     stepPhysics(p, 'idle', 'leap', cfg, 0.016);
     expect(p.landSquash).toBeGreaterThan(0.8);
+
+    // Leap travel speed at speed = 4.0 stays readable (within 1.4x of speed = 1.0)
+    const fastCfg = createDefaultConfig({ speed: 4.0 });
+    const p1 = createInitialPhysics(100, 100);
+    const p4 = createInitialPhysics(100, 100);
+    p1.pointer.x = 700;
+    p1.pointer.y = 100;
+    p4.pointer.x = 700;
+    p4.pointer.y = 100;
+    stepPhysics(p1, 'leap', 'idle', cfg, 0.016);
+    stepPhysics(p4, 'leap', 'idle', fastCfg, 0.016);
+    for (let i = 0; i < 20; i++) {
+      stepPhysics(p1, 'leap', 'leap', cfg, 0.02);
+      stepPhysics(p4, 'leap', 'leap', fastCfg, 0.02);
+    }
+    const dist1 = p1.pos.x - 100;
+    const dist4 = p4.pos.x - 100;
+    expect(dist4).toBeLessThanOrEqual(dist1 * 1.4);
+  });
+
+  it('settles cleanly with zero jitter at speed = 4.0 when pointer is stationary', () => {
+    const fastCfg = createDefaultConfig({ speed: 4.0 });
+    const fsm = new CatStateMachine();
+    const p = createInitialPhysics(100, 100);
+    p.pointer.x = 420;
+    p.pointer.y = 260;
+
+    let state = fsm.state;
+    // Approach and arrive
+    for (let i = 0; i < 40; i++) {
+      const dist = Math.hypot(p.target.x - p.pos.x, p.target.y - p.pos.y);
+      const prev = state;
+      state = fsm.update({ dt: 0.016, distanceToTarget: dist, pointerSpeed: 0, paused: false });
+      stepPhysics(p, state, prev, fastCfg, 0.016);
+      if (state === 'idle' && i > 10) break;
+    }
+    expect(state).toBe('idle');
+
+    // Over 60 subsequent stationary frames, cat must stay rock-steady in idle (< 0.5px drift)
+    const restX = p.pos.x;
+    const restY = p.pos.y;
+    for (let i = 0; i < 60; i++) {
+      const offsetDist = 24 * fastCfg.size;
+      const dxPtr = p.pointer.x - p.pos.x;
+      const dyPtr = p.pointer.y - p.pos.y;
+      const rawDist = Math.hypot(dxPtr, dyPtr);
+      const tx = rawDist > 6 ? p.pointer.x - (dxPtr / rawDist) * offsetDist : p.pointer.x - p.facing * offsetDist;
+      const ty = rawDist > 6 ? p.pointer.y - (dyPtr / rawDist) * offsetDist : p.pointer.y;
+      const dist = Math.hypot(tx - p.pos.x, ty - p.pos.y);
+      const prev = state;
+      state = fsm.update({ dt: 0.016, distanceToTarget: dist, pointerSpeed: 0, paused: false });
+      stepPhysics(p, state, prev, fastCfg, 0.016);
+      expect(state).not.toBe('walk');
+      expect(Math.hypot(p.pos.x - restX, p.pos.y - restY)).toBeLessThan(0.5);
+    }
+  });
+
+  it('rolls around a closed floor circle over 4 full barrel rolls and returns to the exact starting spot', () => {
+    expect(ROLLS_PER_CIRCLE).toBe(4);
+    const p = createInitialPhysics(250, 220);
+    const startX = p.pos.x;
+    const startY = p.pos.y;
+    const startYaw = p.yaw;
+
+    const runOneRoll = (isFirst: boolean) => {
+      p.rollDirection = 1;
+      p.rollTargetAngle = (Math.round(p.rollTargetAngle / (Math.PI * 2)) + 1) * Math.PI * 2;
+      stepPhysics(p, 'roll', isFirst ? 'idle' : 'idle', cfg, 0.016);
+      for (let i = 0; i < 65; i++) {
+        stepPhysics(p, 'roll', 'roll', cfg, 0.016);
+      }
+      // Settle lumbar lag completely
+      for (let i = 0; i < 35; i++) {
+        stepPhysics(p, 'idle', i === 0 ? 'roll' : 'idle', cfg, 0.02);
+      }
+    };
+
+    runOneRoll(true);
+    expect(Math.hypot(p.pos.x - startX, p.pos.y - startY)).toBeGreaterThan(30);
+    expect(wrapAngle(p.yaw - startYaw)).toBeCloseTo(Math.PI / 2, 1);
+
+    runOneRoll(false);
+    expect(Math.hypot(p.pos.x - startX, p.pos.y - startY)).toBeGreaterThan(50);
+
+    runOneRoll(false);
+    expect(Math.hypot(p.pos.x - startX, p.pos.y - startY)).toBeGreaterThan(30);
+
+    runOneRoll(false);
+    expect(Math.hypot(p.pos.x - startX, p.pos.y - startY)).toBeLessThan(2.0);
+    expect(Math.abs(wrapAngle(p.yaw - startYaw))).toBeLessThan(0.08);
+  });
+
+  it('anchors roll at the cat current position after moving even when state === prevState === roll', () => {
+    const p = createInitialPhysics(100, 100);
+    p.pointer.x = 600;
+    p.pointer.y = 400;
+    for (let i = 0; i < 40; i++) {
+      stepPhysics(p, 'run', 'run', cfg, 0.025);
+    }
+    expect(p.rollAnchorActive).toBe(false);
+    const beforeX = p.pos.x;
+    const beforeY = p.pos.y;
+    expect(Math.hypot(beforeX - 100, beforeY - 100)).toBeGreaterThan(200);
+
+    // Simulate controller.onScroll updating fsm.state to 'roll' before tick() runs
+    p.rollDirection = 1;
+    p.rollAngle = 0;
+    p.rollPelvisAngle = 0;
+    p.rollTargetAngle = Math.PI * 2;
+    stepPhysics(p, 'roll', 'roll', cfg, 0.016);
+    expect(p.rollAnchorActive).toBe(true);
+    expect(Math.hypot(p.pos.x - beforeX, p.pos.y - beforeY)).toBeLessThan(5);
+  });
+
+  it('never flings off-screen when transitioning from 400% speed run straight into leap', () => {
+    const fastCfg = createDefaultConfig({ speed: 4.0 });
+    const p = createInitialPhysics(120, 200);
+    const startX = p.pos.x;
+    p.pointer.x = 600;
+    p.pointer.y = 200;
+
+    // One ultra-fast run frame (previously stored ~15,000 px/s velocity!)
+    stepPhysics(p, 'run', 'idle', fastCfg, 0.016);
+
+    // Transition immediately into leap toward (900, 200)
+    p.pointer.x = 900;
+    p.pointer.y = 200;
+    stepPhysics(p, 'leap', 'run', fastCfg, 0.016);
+    for (let i = 0; i < 52; i++) {
+      stepPhysics(p, 'leap', 'leap', fastCfg, 0.016);
+      expect(Number.isFinite(p.pos.x)).toBe(true);
+      expect(Number.isFinite(p.pos.y)).toBe(true);
+      expect(p.pos.x).toBeGreaterThanOrEqual(startX - 5);
+      expect(p.pos.x).toBeLessThanOrEqual(900);
+      expect(Math.hypot(p.vel.x, p.vel.y)).toBeLessThanOrEqual(1300);
+    }
   });
 
   it('tightly locks onto fast pointers at speed = 4.0 with zero overshoot while keeping 1.0 smooth', () => {

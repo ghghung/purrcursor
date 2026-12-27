@@ -172,7 +172,6 @@ export class CatRenderer3D {
   private bodyBasePitch = 0;
   private bodyYawOffset = 0;
   private spineStretch = 0;
-  private rollOrbitBlend = 0;
 
   constructor(canvas: HTMLCanvasElement, initialConfig: CatConfig) {
     this.renderer = new THREE.WebGLRenderer({
@@ -304,22 +303,17 @@ export class CatRenderer3D {
       Math.abs(physics.rollAngle) > 0.001 ||
       Math.abs(physics.rollPelvisAngle) > 0.001;
     const pelvisRoll = isRollingActive ? physics.rollPelvisAngle : 0;
-    this.rollOrbitBlend = damp(this.rollOrbitBlend, isRollingActive ? 1 : 0, 10.0, safeDt);
-    const orbitR = 17 * scale * this.rollOrbitBlend;
-    const rollOrbitX =
-      isRollingActive || this.rollOrbitBlend > 0.002 ? Math.sin(pelvisRoll) * orbitR : 0;
-    const rollOrbitY =
-      isRollingActive || this.rollOrbitBlend > 0.002
-        ? (1 - Math.cos(pelvisRoll)) * orbitR * 0.56
-        : 0;
 
     // Grounded run/walk bob + dramatic true parabolic pounce & leap arcs!
     let hopY = 0;
     if (state === 'leap') {
       const p = physics.leapProgress;
-      if (p >= 0.22 && p <= 0.84) {
-        const airT = (p - 0.22) / 0.62;
-        hopY = 4 * airT * (1 - airT) * 92 * scale;
+      if (p >= 0.06 && p <= 0.92) {
+        const airT = (p - 0.06) / 0.86;
+        hopY = Math.min(
+          4 * airT * (1 - airT) * 92 * scale,
+          Math.max(20 * scale, physics.pos.y - 26 * scale)
+        );
       }
     } else if (state === 'pounce') {
       const p = physics.swatProgress;
@@ -334,8 +328,8 @@ export class CatRenderer3D {
     }
 
     this.stageGroup.position.set(
-      physics.pos.x + rollOrbitX,
-      -(physics.pos.y + 8 * scale + rollOrbitY) + hopY,
+      physics.pos.x,
+      -(physics.pos.y + 8 * scale) + hopY,
       0
     );
     this.stageGroup.scale.set(
@@ -348,8 +342,8 @@ export class CatRenderer3D {
     const shadowScale = Math.max(0.32, 1 - hopY / (145 * scale));
     const shadowStretch = 1 + Math.max(0, this.spineStretch) * 0.42;
     this.shadowMesh.position.set(
-      physics.pos.x + rollOrbitX,
-      -(physics.pos.y + 10 * scale + rollOrbitY),
+      physics.pos.x,
+      -(physics.pos.y + 10 * scale),
       -40
     );
     this.shadowMesh.scale.set(
@@ -377,8 +371,7 @@ export class CatRenderer3D {
       }
     }
     this.bodyYawOffset = damp(this.bodyYawOffset, targetYawOffset, 26, safeDt);
-    rig.root.rotation.y =
-      physics.yaw + this.bodyYawOffset + (isRollingActive ? pelvisRoll : 0);
+    rig.root.rotation.y = physics.yaw + this.bodyYawOffset;
 
     const isSitting =
       state === 'idle' ||
@@ -559,13 +552,13 @@ export class CatRenderer3D {
         }
       } else if (state === 'leap') {
         const p = physics.leapProgress;
-        if (p < 0.22) {
-          targetSpineStretch = -0.08;
-          targetPelvisY = -4.2;
-          targetPelvisPitch = 0.16;
-          targetMidPitch = 0.1;
-        } else if (p < 0.84) {
-          const airT = (p - 0.22) / 0.62;
+        if (p < 0.06) {
+          targetSpineStretch = -0.06;
+          targetPelvisY = -3.4;
+          targetPelvisPitch = 0.14;
+          targetMidPitch = 0.08;
+        } else if (p < 0.92) {
+          const airT = (p - 0.06) / 0.86;
           const arc = Math.sin(airT * Math.PI);
           const tangent = Math.cos(airT * Math.PI);
           targetSpineStretch = 0.78 * arc;
@@ -878,12 +871,12 @@ export class CatRenderer3D {
         }
       } else if (state === 'leap') {
         const p = physics.leapProgress;
-        if (p < 0.22) {
-          flX = -0.62; frX = -0.62; flK = -0.72; frK = -0.72;
-          blX = -0.86; brX = -0.86; blK = 1.05; brK = 1.05;
-          frontLegScaleY = 0.86; hindLegScaleY = 0.86;
-        } else if (p < 0.84) {
-          const airT = (p - 0.22) / 0.62;
+        if (p < 0.06) {
+          flX = -0.58; frX = -0.58; flK = -0.66; frK = -0.66;
+          blX = -0.82; brX = -0.82; blK = 0.98; brK = 0.98;
+          frontLegScaleY = 0.88; hindLegScaleY = 0.88;
+        } else if (p < 0.92) {
+          const airT = (p - 0.06) / 0.86;
           const fReach = -1.45 + 0.57 * airT;
           const hKick = 1.1 - 0.75 * airT * airT;
           flX = fReach; frX = fReach; flK = -0.12; frK = -0.12; flP = 0.2; frP = 0.2;

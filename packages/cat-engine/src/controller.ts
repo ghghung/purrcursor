@@ -24,6 +24,8 @@ export class CatController {
   private lastFrameTime = 0;
   private lastPointerMoveTime = 0;
   private lastPointerPos = { x: 200, y: 200 };
+  private rollStartPointer = { x: 200, y: 200 };
+  private lastPhysicsState: CatState = 'idle';
   private pointerSpeed = 0;
   private lastClickTime = 0;
   private cornerClickTimes: number[] = [];
@@ -135,6 +137,14 @@ export class CatController {
     const dist = Math.hypot(dx, dy);
     this.pointerSpeed = syntheticSpeed ?? dist / dt;
 
+    if (
+      this.physics.rollAnchorActive &&
+      ((syntheticSpeed !== undefined && syntheticSpeed > 0) ||
+        Math.hypot(x - this.rollStartPointer.x, y - this.rollStartPointer.y) > 22)
+    ) {
+      this.physics.rollAnchorActive = false;
+    }
+
     this.lastPointerPos = { x, y };
     this.lastPointerMoveTime = now;
     this.physics.pointer.x = x;
@@ -176,6 +186,7 @@ export class CatController {
 
   onLeftClick(x?: number, y?: number): void {
     if (this.config.paused) return;
+    this.physics.rollAnchorActive = false;
     const now = performance.now();
     const isDouble = now - this.lastClickTime < 340;
     if (this.config.clickToMove) {
@@ -212,6 +223,7 @@ export class CatController {
 
   onDoubleClick(x?: number, y?: number): void {
     if (this.config.paused) return;
+    this.physics.rollAnchorActive = false;
     if (this.config.clickToMove) {
       if (this.handleClickToMove(x, y, true)) {
         return;
@@ -227,6 +239,7 @@ export class CatController {
 
   onRightClick(x?: number, y?: number): void {
     if (this.config.paused) return;
+    this.physics.rollAnchorActive = false;
     if (this.config.clickToMove) {
       if (this.handleClickToMove(x, y, false)) {
         return;
@@ -284,10 +297,22 @@ export class CatController {
     }
   }
 
+  private ensureRollAnchor(): void {
+    if (!this.physics.rollAnchorActive) {
+      this.rollStartPointer = { x: this.physics.pointer.x, y: this.physics.pointer.y };
+      this.physics.rollAnchorX = this.physics.pos.x;
+      this.physics.rollAnchorY = this.physics.pos.y;
+      this.physics.rollAnchorYaw = this.physics.yaw;
+      this.physics.rollOrbitAngle = 0;
+      this.physics.rollAnchorActive = true;
+    }
+  }
+
   onScroll(deltaY: number): void {
     if (this.config.paused) return;
     if (Math.abs(deltaY) < 0.5) return;
     const prev = this.fsm.state;
+    this.ensureRollAnchor();
     const dir: 1 | -1 = deltaY >= 0 ? 1 : -1;
     this.queueRollSpin(prev, dir);
 
@@ -308,6 +333,7 @@ export class CatController {
     if (action === 'swat') {
       this.physics.swatSide = -this.physics.swatSide;
     } else if (action === 'roll') {
+      this.ensureRollAnchor();
       const dir: 1 | -1 = this.physics.rollDirection >= 0 ? 1 : -1;
       this.queueRollSpin(prev, dir);
     }
@@ -340,6 +366,9 @@ export class CatController {
     // Immediately purge stale sleeping Zzz particles whenever leaving nap (even via forced UI trigger!)
     if (prev === 'nap' && next !== 'nap') {
       this.physics.particles = this.physics.particles.filter((p) => p.kind !== 'z');
+    }
+    if (next === 'roll') {
+      this.ensureRollAnchor();
     }
 
     if (next === 'meow') {
@@ -413,10 +442,23 @@ export class CatController {
     }
 
     const prevState = this.fsm.state;
-    const distToTarget = Math.hypot(
-      this.physics.target.x - this.physics.pos.x,
-      this.physics.target.y - this.physics.pos.y
-    );
+    let distToTarget = 0;
+    if (!this.physics.rollAnchorActive) {
+      const offsetDist = 24 * this.config.size;
+      const dxPtr = this.physics.pointer.x - this.physics.pos.x;
+      const dyPtr = this.physics.pointer.y - this.physics.pos.y;
+      const rawDist = Math.hypot(dxPtr, dyPtr);
+      if (rawDist > 6) {
+        const tx = this.physics.pointer.x - (dxPtr / rawDist) * offsetDist;
+        const ty = this.physics.pointer.y - (dyPtr / rawDist) * offsetDist;
+        distToTarget = Math.hypot(tx - this.physics.pos.x, ty - this.physics.pos.y);
+      } else {
+        distToTarget = Math.hypot(
+          this.physics.pointer.x - this.physics.facing * offsetDist - this.physics.pos.x,
+          this.physics.pointer.y - this.physics.pos.y
+        );
+      }
+    }
 
     const nextState = this.fsm.update({
       dt,
@@ -426,7 +468,12 @@ export class CatController {
     });
 
     this.handleStateTransition(prevState, nextState);
-    stepPhysics(this.physics, nextState, prevState, this.config, dt);
+    stepPhysics(this.physics, nextState, this.lastPhysicsState, this.config, dt);
+    this.lastPhysicsState = nextState;
+    if (this.width > 80 && this.height > 80) {
+      this.physics.pos.x = Math.max(24, Math.min(this.width - 24, this.physics.pos.x));
+      this.physics.pos.y = Math.max(36, Math.min(this.height - 20, this.physics.pos.y));
+    }
     this.renderOnce(dt);
 
     this.fpsFrameCount++;

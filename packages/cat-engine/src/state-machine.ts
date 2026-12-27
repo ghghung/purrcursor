@@ -34,7 +34,7 @@ const DEFAULT_GROOM_INTERVAL = 4.6;
 export const ACTION_DURATIONS: Record<ManualAction, number> = {
   swat: 0.48,
   pounce: 0.64,
-  leap: 1.05,
+  leap: 0.78,
   roll: 0.92,
   groom: 1.9,
   yawn: 0.95,
@@ -250,8 +250,13 @@ export class CatStateMachine {
       this.slowMoveTimer = 0;
     }
 
+    const wasMoving =
+      this.current === 'walk' ||
+      this.current === 'run' ||
+      this.current === 'stalk';
+    const stopThreshold = wasMoving ? this.walkDistance : this.walkDistance * 1.7;
     const isMoving =
-      input.distanceToTarget > this.walkDistance || input.pointerSpeed > 45;
+      input.distanceToTarget > stopThreshold || input.pointerSpeed > 45;
     const isSlowStalking =
       input.pointerSpeed > 10 &&
       input.pointerSpeed < this.stalkMaxSpeed &&

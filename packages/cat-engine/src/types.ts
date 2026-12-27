@@ -147,6 +147,11 @@ export interface CatPhysicsState {
   rollPelvisAngle: number; // elastically lagging pelvis roll angle for corkscrew torsion
   rollTargetAngle: number; // target angle incremented by ±2π on each scroll event
   rollDirection: number;
+  rollOrbitAngle: number; // accumulated circle heading angle across consecutive rolls
+  rollAnchorX: number; // floor loop start X (cat returns here after ROLLS_PER_CIRCLE rolls)
+  rollAnchorY: number; // floor loop start Y
+  rollAnchorYaw: number; // heading at start of floor loop
+  rollAnchorActive: boolean;
   mouthOpen: number;
   tail3D: TailSegment3D[];
   particles: FloatingParticle[];
