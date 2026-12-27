@@ -336,7 +336,7 @@ fn start_pointer_tracker(app: AppHandle, state: Arc<SharedState>) {
             } else if power_save && idle_for > Duration::from_secs(3) {
                 33
             } else {
-                16
+                8
             };
             thread::sleep(Duration::from_millis(sleep_ms));
         }

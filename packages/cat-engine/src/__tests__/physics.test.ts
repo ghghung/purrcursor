@@ -95,28 +95,56 @@ describe('3D Physics & Feline Kinematics', () => {
     expect(p.sitBlend).toBeLessThan(0.1);
   });
 
-  it('coils on wind-up, stretches mid-air with folded airplane ears during leap, and squashes on landing', () => {
+  it('coils on wind-up, stretches mid-air along a paced 1.05s parabola during leap, and squashes on landing', () => {
     const p = createInitialPhysics(100, 100);
     p.pointer.x = 500;
     p.pointer.y = 100;
 
     stepPhysics(p, 'leap', 'idle', cfg, 0.016);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       stepPhysics(p, 'leap', 'leap', cfg, 0.02);
     }
-    // Anticipation wind-up coil phase (0..0.28)
-    expect(p.leapProgress).toBeLessThan(0.28);
+    // Anticipation wind-up coil phase (0..0.22 of 1.05s)
+    expect(p.leapProgress).toBeLessThan(0.22);
     expect(p.leapStretch).toBe(0);
+    expect(p.pos.x).toBeLessThan(110);
 
-    // Airborne parabolic stretch phase (0.28..0.84)
-    for (let i = 0; i < 12; i++) {
+    // First airborne frames (safeDt max is 0.05) advance smoothly rather than teleporting
+    stepPhysics(p, 'leap', 'leap', cfg, 0.04);
+    stepPhysics(p, 'leap', 'leap', cfg, 0.04);
+    expect(p.leapProgress).toBeGreaterThan(0.22);
+    expect(p.pos.x).toBeLessThan(200);
+
+    // Airborne parabolic stretch apex (~0.53 of 1.05s)
+    for (let i = 0; i < 14; i++) {
       stepPhysics(p, 'leap', 'leap', cfg, 0.022);
     }
     expect(p.leapStretch).toBeGreaterThan(0.8);
     expect(p.earFold).toBeGreaterThan(0.5);
+    expect(p.pos.x).toBeGreaterThan(180);
 
     stepPhysics(p, 'idle', 'leap', cfg, 0.016);
     expect(p.landSquash).toBeGreaterThan(0.8);
+  });
+
+  it('tightly locks onto fast pointers at speed = 4.0 with zero overshoot while keeping 1.0 smooth', () => {
+    const fastCfg = createDefaultConfig({ speed: 4.0 });
+    const pFast = createInitialPhysics(100, 100);
+    pFast.pointer.x = 900;
+    pFast.pointer.y = 100;
+
+    const pNorm = createInitialPhysics(100, 100);
+    pNorm.pointer.x = 900;
+    pNorm.pointer.y = 100;
+
+    for (let i = 0; i < 3; i++) {
+      stepPhysics(pFast, 'run', 'run', fastCfg, 0.016);
+      stepPhysics(pNorm, 'run', 'run', cfg, 0.016);
+    }
+
+    expect(pFast.pos.x).toBeGreaterThan(pFast.target.x - 10);
+    expect(pFast.pos.x).toBeLessThanOrEqual(pFast.target.x + 1);
+    expect(pNorm.pos.x).toBeLessThan(200);
   });
 
   it('rolls continuously across multiple 360° spins when scroll target increases', () => {

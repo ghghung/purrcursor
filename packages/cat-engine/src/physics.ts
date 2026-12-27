@@ -288,77 +288,125 @@ export function stepPhysics(
 
   const prevPosX = physics.pos.x;
   const prevPosY = physics.pos.y;
+  const LEAP_DURATION = 1.05;
+  const speedVal = clamp(config.speed, 0.5, 4.0);
+  const chaseScale =
+    speedVal <= 1.0 ? speedVal : speedVal * (1 + (speedVal - 1) * 0.45);
 
   if (canMove) {
-    let stiffness = 10.5;
-    let maxSpeed = 440;
-    if (state === 'stalk') {
-      stiffness = 6.2;
-      maxSpeed = 290;
-    } else if (state === 'run') {
-      stiffness = 15.5;
-      maxSpeed = 860;
-    } else if (state === 'swat') {
-      // Quick lean/step forward right up to the cursor toy to swat it accurately!
-      stiffness = 11.0;
-      maxSpeed = 380;
-    } else if (state === 'leap') {
-      const p = clamp(physics.stateTime / 0.68, 0, 1);
-      if (p < 0.28) {
-        stiffness = 0.0;
-        maxSpeed = 0.0;
-      } else if (p > 0.84) {
-        stiffness = 4.0;
-        maxSpeed = 240;
-      } else {
-        stiffness = 16.5;
-        maxSpeed = 1350;
-      }
-    } else if (state === 'pounce') {
-      // 3-phase parabolic pounce propulsion: coil 0..0.22, fast lunge 0.22..0.84, land 0.84..1.0
-      const p = clamp(physics.stateTime / 0.64, 0, 1);
+    if (state === 'leap') {
+      const p = clamp(physics.stateTime / LEAP_DURATION, 0, 1);
       if (p < 0.22) {
-        stiffness = 0.0;
-        maxSpeed = 0.0;
-      } else if (p > 0.84) {
-        stiffness = 3.0;
-        maxSpeed = 100;
+        physics.vel.x *= Math.pow(0.01, safeDt);
+        physics.vel.y *= Math.pow(0.01, safeDt);
+      } else if (p <= 0.84) {
+        // Uniform ballistic horizontal pacing across remaining airtime -> true parabola!
+        const remAir = Math.max(0.08, (0.84 - p) * LEAP_DURATION);
+        const leapMaxSpeed = 880 + clamp(speedVal - 1, -0.5, 2.0) * 240;
+        const desiredVx = dx / remAir;
+        const desiredVy = dy / remAir;
+        physics.vel.x = lerp(physics.vel.x, desiredVx, clamp(safeDt * 14, 0, 1));
+        physics.vel.y = lerp(physics.vel.y, desiredVy, clamp(safeDt * 14, 0, 1));
+        const spd = Math.hypot(physics.vel.x, physics.vel.y);
+        if (spd > leapMaxSpeed) {
+          const s = leapMaxSpeed / spd;
+          physics.vel.x *= s;
+          physics.vel.y *= s;
+        }
       } else {
-        stiffness = 18.0;
-        maxSpeed = 1150;
+        const brake = Math.pow(0.004, safeDt);
+        physics.vel.x *= brake;
+        physics.vel.y *= brake;
       }
-    }
-
-    stiffness *= config.speed;
-    maxSpeed *= config.speed;
-
-    // Gentle deceleration on final steps so the cat steps carefully into its resting spot
-    if (state === 'walk' && distToTarget < 35) {
-      maxSpeed = Math.min(maxSpeed, Math.max(48, distToTarget * 4.5));
-    }
-
-    if (maxSpeed === 0) {
-      physics.vel.x *= Math.pow(0.01, safeDt);
-      physics.vel.y *= Math.pow(0.01, safeDt);
+      physics.pos.x += physics.vel.x * safeDt;
+      physics.pos.y += physics.vel.y * safeDt;
+    } else if (
+      speedVal > 1.5 &&
+      (state === 'walk' || state === 'stalk' || state === 'run')
+    ) {
+      // Critically-damped, overshoot-free high-speed cursor lock (glued at 400%!)
+      const baseStiff = state === 'stalk' ? 6.2 : state === 'run' ? 15.5 : 10.5;
+      const baseMax = state === 'stalk' ? 290 : state === 'run' ? 860 : 440;
+      const tightRate =
+        speedVal >= 3.8
+          ? 180
+          : baseStiff * chaseScale * (1 + Math.max(0, speedVal - 2.0) * 1.15);
+      const frac = 1 - Math.exp(-tightRate * safeDt);
+      const maxStep =
+        (speedVal >= 3.8
+          ? 24000
+          : baseMax * chaseScale * (1 + Math.max(0, speedVal - 2.5) * 1.2)) * safeDt;
+      let stepX = dx * frac;
+      let stepY = dy * frac;
+      const stepLen = Math.hypot(stepX, stepY);
+      if (stepLen > maxStep && stepLen > 0.0001) {
+        const s = maxStep / stepLen;
+        stepX *= s;
+        stepY *= s;
+      }
+      physics.pos.x += stepX;
+      physics.pos.y += stepY;
+      physics.vel.x = stepX / safeDt;
+      physics.vel.y = stepY / safeDt;
     } else {
-      const damping = state === 'stalk' ? 0.82 : state === 'leap' ? 0.84 : 0.8;
-      const desiredVx = dx * stiffness;
-      const desiredVy = dy * stiffness;
-      physics.vel.x = lerp(physics.vel.x, desiredVx, clamp(safeDt * 13 * config.speed, 0, 1));
-      physics.vel.y = lerp(physics.vel.y, desiredVy, clamp(safeDt * 13 * config.speed, 0, 1));
-      physics.vel.x *= Math.pow(damping, safeDt * 60 * 0.14);
-      physics.vel.y *= Math.pow(damping, safeDt * 60 * 0.14);
-
-      const spd = Math.hypot(physics.vel.x, physics.vel.y);
-      if (spd > maxSpeed) {
-        const s = maxSpeed / spd;
-        physics.vel.x *= s;
-        physics.vel.y *= s;
+      let stiffness = 10.5;
+      let maxSpeed = 440;
+      if (state === 'stalk') {
+        stiffness = 6.2;
+        maxSpeed = 290;
+      } else if (state === 'run') {
+        stiffness = 15.5;
+        maxSpeed = 860;
+      } else if (state === 'swat') {
+        // Quick lean/step forward right up to the cursor toy to swat it accurately!
+        stiffness = 11.0;
+        maxSpeed = 380;
+      } else if (state === 'pounce') {
+        // 3-phase parabolic pounce propulsion: coil 0..0.22, fast lunge 0.22..0.84, land 0.84..1.0
+        const p = clamp(physics.stateTime / 0.64, 0, 1);
+        if (p < 0.22) {
+          stiffness = 0.0;
+          maxSpeed = 0.0;
+        } else if (p > 0.84) {
+          stiffness = 3.0;
+          maxSpeed = 100;
+        } else {
+          stiffness = 18.0;
+          maxSpeed = 1150;
+        }
       }
-    }
 
-    physics.pos.x += physics.vel.x * safeDt;
-    physics.pos.y += physics.vel.y * safeDt;
+      stiffness *= chaseScale;
+      maxSpeed *= chaseScale;
+
+      // Gentle deceleration on final steps so the cat steps carefully into its resting spot
+      if (state === 'walk' && distToTarget < 35) {
+        maxSpeed = Math.min(maxSpeed, Math.max(48, distToTarget * 4.5 * chaseScale));
+      }
+
+      if (maxSpeed === 0) {
+        physics.vel.x *= Math.pow(0.01, safeDt);
+        physics.vel.y *= Math.pow(0.01, safeDt);
+      } else {
+        const damping = state === 'stalk' ? 0.82 : 0.8;
+        const desiredVx = dx * stiffness;
+        const desiredVy = dy * stiffness;
+        physics.vel.x = lerp(physics.vel.x, desiredVx, clamp(safeDt * 13 * chaseScale, 0, 1));
+        physics.vel.y = lerp(physics.vel.y, desiredVy, clamp(safeDt * 13 * chaseScale, 0, 1));
+        physics.vel.x *= Math.pow(damping, safeDt * 60 * 0.14);
+        physics.vel.y *= Math.pow(damping, safeDt * 60 * 0.14);
+
+        const spd = Math.hypot(physics.vel.x, physics.vel.y);
+        if (spd > maxSpeed) {
+          const s = maxSpeed / spd;
+          physics.vel.x *= s;
+          physics.vel.y *= s;
+        }
+      }
+
+      physics.pos.x += physics.vel.x * safeDt;
+      physics.pos.y += physics.vel.y * safeDt;
+    }
   } else {
     // Crisp stop (no ice-skating / gliding into resting spot!)
     const brake = Math.pow(0.0005, safeDt);
@@ -416,8 +464,8 @@ export function stepPhysics(
       state === 'leap' || state === 'pounce'
         ? 16.0
         : state === 'run' || state === 'walk' || state === 'swat'
-          ? 11.5
-          : 8.0;
+          ? 11.5 * (speedVal > 1.0 ? Math.min(2.6, 1 + (speedVal - 1) * 0.55) : 1.0)
+          : 8.0 * (speedVal > 1.0 ? Math.min(2.2, 1 + (speedVal - 1) * 0.4) : 1.0);
     physics.yaw = lerpAngle(physics.yaw, physics.targetYaw, clamp(safeDt * yawSpeed, 0, 1));
   }
   const yawDelta = wrapAngle(physics.yaw - prevYaw);
@@ -549,28 +597,28 @@ export function stepPhysics(
   let targetMouth = 0;
 
   if (state === 'leap') {
-    physics.leapProgress = clamp(physics.stateTime / 0.68, 0, 1);
+    physics.leapProgress = clamp(physics.stateTime / LEAP_DURATION, 0, 1);
     const p = physics.leapProgress;
-    if (p < 0.28) {
+    if (p < 0.22) {
       // Anticipation wind-up coil!
-      const c = Math.sin((p / 0.28) * Math.PI * 0.5);
+      const c = Math.sin((p / 0.22) * Math.PI * 0.5);
       physics.leapStretch = 0;
-      targetSquashX = 1 + 0.16 * c;
-      targetSquashY = 1 - 0.2 * c;
+      targetSquashX = 1 + 0.18 * c;
+      targetSquashY = 1 - 0.22 * c;
     } else if (p < 0.84) {
       // Airborne parabolic stretch!
-      const airT = (p - 0.28) / 0.56;
+      const airT = (p - 0.22) / 0.62;
       const arc = Math.sin(airT * Math.PI);
       physics.leapStretch = arc;
       targetSquashX = 1 - 0.08 * arc;
-      targetSquashY = 1 + 0.08 * arc;
+      targetSquashY = 1 + 0.1 * arc;
     } else {
       // Soft landing cushion!
       const landT = (p - 0.84) / 0.16;
       const bump = Math.sin(landT * Math.PI);
       physics.leapStretch = 0;
-      targetSquashX = 1 + 0.18 * bump;
-      targetSquashY = 1 - 0.18 * bump;
+      targetSquashX = 1 + 0.2 * bump;
+      targetSquashY = 1 - 0.2 * bump;
     }
   } else {
     physics.leapProgress = 0;

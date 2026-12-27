@@ -55,7 +55,7 @@ export interface CatConfig {
   eyeColor: string;
   pattern: CoatPattern;
   size: number; // 0.5 - 2.0
-  speed: number; // 0.5 - 2.0
+  speed: number; // 0.5 - 4.0
   showDot: boolean;
   cursorToy: CursorToy;
   clickToMove: boolean;

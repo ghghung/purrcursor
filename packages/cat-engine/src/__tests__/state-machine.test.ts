@@ -7,8 +7,8 @@ describe('CatStateMachine', () => {
     expect(fsm.state).toBe('idle');
   });
 
-  it('transitions across stalk (up to previous walk speed + hold), walk, run, and leap with 5-7s leap cooldown', () => {
-    const fsm = new CatStateMachine({ random: () => 0.5 }); // cooldown = 6.0s
+  it('transitions across stalk (up to previous walk speed + hold), walk, run, and leap with 2.4-3.6s leap cooldown', () => {
+    const fsm = new CatStateMachine({ random: () => 0.5 }); // cooldown = 3.0s
     // Sustained move below 300 px/s (distance < 180) for >= 0.22s enters stalk!
     fsm.update({ dt: 0.12, distanceToTarget: 90, pointerSpeed: 220, paused: false });
     fsm.update({ dt: 0.14, distanceToTarget: 90, pointerSpeed: 220, paused: false });
@@ -31,35 +31,30 @@ describe('CatStateMachine', () => {
     expect(
       fsm.update({ dt: 0.016, distanceToTarget: 170, pointerSpeed: 760, paused: false })
     ).toBe('run');
+    // Within the first 0.25s of a brisk run swipe, hitting >= 950 px/s & >= 190px launches into leap!
     expect(
-      fsm.update({ dt: 0.016, distanceToTarget: 230, pointerSpeed: 400, paused: false })
-    ).toBe('run');
-    // Already running -> does NOT interrupt into jerky leap!
-    expect(
-      fsm.update({ dt: 0.016, distanceToTarget: 340, pointerSpeed: 1600, paused: false })
-    ).toBe('run');
-    // Once back in calm idle, fast far move triggers leap cleanly with 5-7s cooldown!
-    expect(
-      fsm.update({ dt: 0.016, distanceToTarget: 0, pointerSpeed: 0, paused: false })
-    ).toBe('idle');
-    expect(
-      fsm.update({ dt: 0.016, distanceToTarget: 340, pointerSpeed: 1600, paused: false })
+      fsm.update({ dt: 0.05, distanceToTarget: 200, pointerSpeed: 1000, paused: false })
     ).toBe('leap');
-    expect(fsm.leapCooldown).toBeGreaterThanOrEqual(5);
-    expect(fsm.leapCooldown).toBeLessThanOrEqual(7);
+    expect(fsm.leapCooldown).toBeGreaterThanOrEqual(2.4);
+    expect(fsm.leapCooldown).toBeLessThanOrEqual(3.6);
 
-    // Finish leap (0.68s 3-phase) -> rapid move during cooldown falls back to 'run', NOT 'leap'!
-    fsm.update({ dt: ACTION_DURATIONS.leap + 0.05, distanceToTarget: 340, pointerSpeed: 1600, paused: false });
+    // Finish leap (1.05s 3-phase) -> rapid move during cooldown falls back to 'run', NOT 'leap'!
+    fsm.update({
+      dt: ACTION_DURATIONS.leap + 0.05,
+      distanceToTarget: 340,
+      pointerSpeed: 1600,
+      paused: false,
+    });
     expect(fsm.state).toBe('run');
 
-    // Even after cooldown expires, NEVER trigger jerky leap while already actively running!
-    fsm.update({ dt: 6.2, distanceToTarget: 340, pointerSpeed: 1600, paused: false });
+    // Sustained running (> 0.25s) does NOT interrupt into jerky leap even after cooldown expires!
+    fsm.update({ dt: 3.5, distanceToTarget: 340, pointerSpeed: 1600, paused: false });
     expect(fsm.state).toBe('run');
 
     // Once calm/idle again, leap triggers cleanly!
     fsm.update({ dt: 0.016, distanceToTarget: 0, pointerSpeed: 0, paused: false });
     expect(fsm.state).toBe('idle');
-    fsm.update({ dt: 0.016, distanceToTarget: 340, pointerSpeed: 1600, paused: false });
+    fsm.update({ dt: 0.016, distanceToTarget: 200, pointerSpeed: 1000, paused: false });
     expect(fsm.state).toBe('leap');
   });
 

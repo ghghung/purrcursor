@@ -25,16 +25,16 @@ const DEFAULT_STALK_HOLD_SECONDS = 1.5;
 const DEFAULT_STALK_ACTIVATION_SECONDS = 0.22;
 const DEFAULT_RECENT_FAST_COOLDOWN = 0.45;
 const DEFAULT_RUN_SPEED = 650;
-const DEFAULT_LEAP_SPEED = 1450;
-const DEFAULT_LEAP_DISTANCE = 280;
-const DEFAULT_LEAP_COOLDOWN_MIN = 5.0;
-const DEFAULT_LEAP_COOLDOWN_MAX = 7.0;
+const DEFAULT_LEAP_SPEED = 950;
+const DEFAULT_LEAP_DISTANCE = 190;
+const DEFAULT_LEAP_COOLDOWN_MIN = 2.4;
+const DEFAULT_LEAP_COOLDOWN_MAX = 3.6;
 const DEFAULT_GROOM_INTERVAL = 4.6;
 
 export const ACTION_DURATIONS: Record<ManualAction, number> = {
   swat: 0.48,
   pounce: 0.64,
-  leap: 0.68,
+  leap: 1.05,
   roll: 0.92,
   groom: 1.9,
   yawn: 0.95,
@@ -191,7 +191,8 @@ export class CatStateMachine {
   }
 
   private pickMovementState(distance: number, speed: number): CatState {
-    // Only allow automatic leap when calm/slow (idle, stalk, walk, resting) — NEVER interrupt active run!
+    // Allow launching into leap from calm states OR the first 0.25s of a brisk run swipe
+    const canLaunchFromRun = this.current === 'run' && this.timeInState <= 0.25;
     const calmForLeap =
       this.current === 'idle' ||
       this.current === 'stalk' ||
@@ -199,12 +200,13 @@ export class CatStateMachine {
       this.current === 'typing' ||
       this.current === 'groom' ||
       this.current === 'meow' ||
-      this.current === 'knead';
+      this.current === 'knead' ||
+      canLaunchFromRun;
     const canLeap = this.leapCooldownRemaining <= 0 && calmForLeap;
     if (
       canLeap &&
       ((speed >= this.leapSpeedThreshold && distance >= this.leapDistanceThreshold) ||
-        distance >= 420)
+        distance >= 340)
     ) {
       return 'leap';
     }
